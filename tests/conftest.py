@@ -1,9 +1,9 @@
-"""Shared by the tests: gen(), signature(), component(), graph_component(), TEST_TARGETS and files_of(), and the two
-suite fixtures."""
+"""Shared by the tests: gen(), signature(), component(), graph_component(), TEST_TARGETS, files_of(), mini_files(),
+samples_of(), graphs_of() and batch_of(), and the two suite fixtures."""
 import networkx as nx
 import pytest
 
-from tnsched import descriptors, instances, suite
+from tnsched import descriptors, features, instances, suite
 from tnsched.features import component_input
 
 
@@ -54,6 +54,33 @@ def files_of(insts):
             if c.id not in rows:
                 rows[c.id], inputs[c.id] = descriptors.measure(c, slow=False), component_input(c)
     return [suite.record(inst) for inst in insts], components, rows, inputs
+
+
+def mini_files(families=("lattice", "randreg", "tree"), seeds=range(4)):
+    """(records, components_by_instance, descriptors_by_component, features_by_component) of a few small graphs, what
+    features.load_files gives."""
+    insts = [gen(f, 16 if f != "tree" else 10, s) for f in families for s in seeds]
+    insts = list({i.id: i for i in insts}.values())
+    return files_of(insts)
+
+
+def samples_of(files) -> features.Samples:
+    """The samples of `files` with TEST_TARGETS, split "random"."""
+    return features.build_samples(files, "random", None, TEST_TARGETS)
+
+
+def graphs_of(files, encodings=("rwpe",)) -> list:
+    """Every sample of `files` as a graph of PyTorch Geometric (torch is imported here: a data-only install runs the
+    other tests)."""
+    from tnsched import train
+    samples = samples_of(files)
+    return train.to_graphs(samples.inputs, samples.y, encodings)
+
+
+def batch_of(files, n, encodings=("rwpe",)):
+    """The first n samples as one PyG batch."""
+    from torch_geometric.data import Batch
+    return Batch.from_data_list(graphs_of(files, encodings)[:n])
 
 
 @pytest.fixture(scope="session")

@@ -11,9 +11,9 @@ Reading order:
 3. ENCODINGS, columns, component_input: a component -> its node columns and edges, what the features file holds;
 4. the features file: save, load;
 5. the path to the model, for one instances file and the files named after it:
-     records (config.load_lines) -> split_labels -> "train" / "val" / "test" per instance
-     -> samples(records of one label, ...) -> [(ComponentInput, y)], one per component
-     -> unseen(val or test pairs, train pairs).
+     load_files -> (records, components, descriptors, features) -> build_samples: split_labels gives "train" /
+     "val" / "test" per instance -> Samples, one per component, with its label ("seen" for a val or test sample whose
+     component is in train), its y, its record and its descriptor row.
 Plain numpy and scipy, one component at a time: batching is the model's (docs/features.md).
 """
 from __future__ import annotations
@@ -276,21 +276,52 @@ def split_labels(records: list[dict[str, Any]], how: str = "random", held_out: s
     return labels
 
 
-def samples(records: list[dict[str, Any]], components_by_instance: dict[str, list[tuple[str, int]]],
-            descriptors_by_component: dict[str, dict[str, Any]], features_by_component: dict[str, ComponentInput],
-            target_names: tuple[str, ...]) -> list[tuple[ComponentInput, np.ndarray]]:
-    """One (ComponentInput, y) per connected component of each record, read from the three files; no graph is built.
+Files = tuple[list[dict[str, Any]], dict[str, list[tuple[str, int]]], dict[str, dict[str, Any]],
+              dict[str, ComponentInput]]
 
-    The components of a record come from the components file (02), the input from the features file (03), y (K,)
-    float32 in the order of `target_names` from the descriptors file (02), NaN where a row is None. A component above
-    RWPE_MAX_TENSORS has no input and is skipped; anything else missing is a ValueError naming the script to run.
-    Two instances with the same core (they differ in their legs) give two equal samples."""
-    out = []
-    for rec in records:
+
+def load_files(instances_path: Path) -> Files:
+    """An instances file and the three files named after it (scripts 01-03): (records, components_by_instance,
+    descriptors_by_component, features_by_component). The records are the JSON lines of the instances file
+    (config.load_lines): no network is built."""
+    return (config.load_lines(instances_path), descriptors.load_components(config.components_path(instances_path)),
+            descriptors.load(config.descriptors_path(instances_path), slow=True, seed=0),
+            load(config.features_path(instances_path)))
+
+
+class Samples(NamedTuple):
+    """The samples of a run, one per connected component of each record, in the order of the records (build_samples).
+    A sample has the label of its instance, except a val or test sample whose component is also in train: its label is
+    "seen". split_labels splits graphs, but two graphs can share a component (two seeds of a small tree): one met in
+    training measures nothing held out, so it is in no metric of val or test."""
+    inputs: list[ComponentInput]       # one per sample: a connected component of an instance
+    y: np.ndarray                      # (N, K) float32, NaN where a descriptor is missing
+    labels: list[str]                  # "train" | "val" | "test" | "seen"
+    records: list[dict[str, Any]]      # the record of each sample's instance
+    rows: list[dict[str, Any]]         # the descriptor row of each sample
+    targets: tuple[str, ...]           # the K columns of y
+    too_large: int                     # components above RWPE_MAX_TENSORS: no input, skipped
+
+    def indices(self, label: str) -> list[int]:
+        """The positions of the samples with this label, in the order of the records."""
+        return [i for i, own in enumerate(self.labels) if own == label]
+
+
+def build_samples(files: Files, split: str, held_out: str | None, targets: tuple[str, ...]) -> Samples:
+    """The samples of the records of `files` (load_files), cut by split_labels(records, split, held_out), with y in
+    the order of `targets`. train() makes them here. The input of a component comes from the features file (03), its
+    row from the descriptors file (02); a component above RWPE_MAX_TENSORS has no input and is skipped; anything
+    else missing is a ValueError naming the script to run. Two instances with the same core (they differ in their
+    legs) give two equal samples."""
+    records, components_by_instance, descriptors_by_component, features_by_component = files
+    targets = tuple(targets)
+    inputs, ys, labels, sample_records, rows, too_large = [], [], [], [], [], 0
+    for rec, label in zip(records, split_labels(records, split, held_out)):
         if rec["id"] not in components_by_instance:
             raise ValueError(f"no components of the instance {rec['id']}: run scripts/02_compute_descriptors.py")
         for position, (component_id, n) in enumerate(components_by_instance[rec["id"]]):
             if n > RWPE_MAX_TENSORS:
+                too_large += 1
                 continue
             where = f"component {position} of instance {rec['id']}"
             if component_id not in descriptors_by_component:
@@ -298,15 +329,12 @@ def samples(records: list[dict[str, Any]], components_by_instance: dict[str, lis
             if component_id not in features_by_component:
                 raise ValueError(f"no features of {where}: run scripts/03_compute_features.py")
             row = descriptors_by_component[component_id]
-            y = np.array([np.nan if row.get(name) is None else float(row[name]) for name in target_names],
-                         dtype=np.float32)
-            out.append((features_by_component[component_id], y))
-    return out
-
-
-def unseen(pairs: list[tuple[ComponentInput, np.ndarray]],
-           train_pairs: list[tuple[ComponentInput, np.ndarray]]) -> list[tuple[ComponentInput, np.ndarray]]:
-    """The pairs whose component id is not among the train pairs'. split_labels splits graphs, but two graphs can
-    share a component (two seeds of a small tree): one met in training measures nothing held out."""
-    seen = {x.id for x, _ in train_pairs}
-    return [(x, y) for x, y in pairs if x.id not in seen]
+            inputs.append(features_by_component[component_id])
+            ys.append([np.nan if row.get(name) is None else float(row[name]) for name in targets])
+            labels.append(label)
+            sample_records.append(rec)
+            rows.append(row)
+    in_train = {x.id for x, own in zip(inputs, labels) if own == "train"}
+    labels = [own if own == "train" or x.id not in in_train else "seen" for x, own in zip(inputs, labels)]
+    y = np.array(ys, dtype=np.float32).reshape(len(inputs), len(targets))                 # (N, K)
+    return Samples(inputs, y, labels, sample_records, rows, targets, too_large)

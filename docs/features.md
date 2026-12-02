@@ -57,12 +57,16 @@ table: run 03 with `--fresh`. The arrays are plain numpy (float32, int64 for `ed
 1. `split_labels(records, how, held_out)` labels every record of the instances file (`config.load_lines`: the JSON
    lines, no network built) "train", "val" or "test": at random by a hash of its graph, with a family held out, or by
    size. Instances that differ only in their legs or bond rule have one graph, so one label.
-2. `samples(records, components_by_instance, descriptors_by_component, features_by_component, target_names)` gives one
-   `(ComponentInput, y)` for each component of those records. The components come from the components file of script
-   02 (by instance id); the input from the features file of 03 and the labels from the descriptors file of 02 (both
-   by component id). y holds the descriptors named in `target_names`, in that order, NaN where missing.
-3. `unseen(pairs, train_pairs)` drops from val and test every component that is also in train: two graphs can share a
-   component (two seeds of a small tree, a small piece of two disconnected networks).
+2. `load_files(instances_path)` reads the instances file and the three files named after it: the components (script
+   02, by instance id), the descriptors (02) and the features (03), both by component id.
+3. `build_samples(files, split, held_out, targets)` labels the records with `split_labels` and, in one pass over the
+   records and their components, gives a `Samples` record with one sample per component: `inputs` (its
+   `ComponentInput`), `y` (N, K) (the descriptors named in `targets`, in that order, NaN where missing), `labels`,
+   `records` (the record of each sample's own instance) and `rows` (its descriptor row). A sample has the label of its
+   instance, except a val or test component that is also in train: its label is "seen", and it is in no metric of val
+   or test (two graphs can share a component: two seeds of a small tree, a small piece of two disconnected networks).
+   `indices(label)` gives the positions of a label, `too_large` the number of components above `RWPE_MAX_TENSORS`,
+   which are skipped.
 
 Which rows are labels: the size group is given (`GIVEN`), `alpha_bisection` and its error are left out (`LEFT_OUT`),
 every other row is predicted. `TARGETS` maps each to how it is learnt: "binary" (a probability), "linear"

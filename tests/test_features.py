@@ -1,10 +1,10 @@
 """features.py: the input of one component (native columns, the rwpe and balls encodings, edges), the features file,
-and the path to the model (split_labels, samples, unseen). Hand-made networks first, then the invariants
+and the path to the model (split_labels, build_samples, Samples). Hand-made networks first, then the invariants
 (renumbering, the dense reference), then the file, the limits and the path to the model."""
 import networkx as nx
 import numpy as np
 import pytest
-from conftest import TEST_TARGETS, component, files_of, gen, graph_component
+from conftest import TEST_TARGETS, component, files_of, gen, graph_component, samples_of
 
 from tnsched import config, descriptors, features, suite
 from tnsched.features import NATIVE_FEATURES, RWPE_SCALE, RWPE_STEPS, ComponentInput, component_input
@@ -219,7 +219,7 @@ def test_rwpe_and_load_name_their_limits(tmp_path, monkeypatch):
         features.load(tmp_path / "missing.npz")
 
 
-# --- the path to the model: split_labels, samples, batch --------------------------------------------------
+# --- the path to the model: split_labels, build_samples --------------------------------------------------
 
 def two_rings():
     """A network of two disconnected rings (4 and 6 tensors): two components, largest first."""
@@ -294,27 +294,28 @@ def test_the_slow_targets_are_the_targets_of_slow_probes():
 
 def test_a_disconnected_network_gives_one_sample_per_component_largest_first_with_y_in_the_order_of_targets():
     records, components, rows, inputs = files_of([two_rings()])
-    pairs = features.samples(records, components, rows, inputs, TEST_TARGETS)
-    assert len(pairs) == 2 and [x.x_tensor.shape[0] for x, _ in pairs] == [6, 4] and [x.id for x, _ in pairs] == list(rows)
-    x, y = pairs[1]
+    samples = samples_of((records, components, rows, inputs))
+    assert [x.x_tensor.shape[0] for x in samples.inputs] == [6, 4] and [x.id for x in samples.inputs] == list(rows)
+    assert samples.y.shape == (2, len(TEST_TARGETS)) and samples.rows == [rows[x.id] for x in samples.inputs]
+    x, y = samples.inputs[1], samples.y[1]
     assert x.x_tensor.shape == (4, F_T + E) and y.shape == (len(TEST_TARGETS),) and y.dtype == np.float32
     assert y[0] == rows[x.id]["tw_lower"] and y[1] in (0.0, 1.0)                                      # a binary target is 0 or 1
     assert np.isnan(y[3])                                                                              # alpha_bisection is a slow row: not measured
-    rows[pairs[0][0].id]["forman_mean"] = None
-    assert np.isnan(features.samples(records, components, rows, inputs, TEST_TARGETS)[0][1][2])             # a missing descriptor is NaN
+    rows[samples.inputs[0].id]["forman_mean"] = None
+    assert np.isnan(samples_of((records, components, rows, inputs)).y[0, 2])             # a missing descriptor is NaN
 
 
 def test_samples_skip_a_component_above_max_dense_and_name_the_script_for_a_missing_component_row_or_input(monkeypatch):
     records, components, rows, inputs = files_of([two_rings()])
     with pytest.raises(ValueError, match="02_compute_descriptors"):
-        features.samples(records, {}, rows, inputs, TEST_TARGETS)
+        samples_of((records, {}, rows, inputs))
     with pytest.raises(ValueError, match="02_compute_descriptors"):
-        features.samples(records, components, {}, inputs, TEST_TARGETS)
+        samples_of((records, components, {}, inputs))
     with pytest.raises(ValueError, match="03_compute_features"):
-        features.samples(records, components, rows, {}, TEST_TARGETS)
+        samples_of((records, components, rows, {}))
     monkeypatch.setattr(features, "RWPE_MAX_TENSORS", 5)
-    pairs = features.samples(records, components, rows, inputs, TEST_TARGETS)
-    assert len(pairs) == 1 and pairs[0][0].x_tensor.shape[0] == 4
+    samples = samples_of((records, components, rows, inputs))
+    assert len(samples.inputs) == 1 and samples.inputs[0].x_tensor.shape[0] == 4 and samples.too_large == 1
 
 
 def test_the_components_file_gives_the_components_of_each_instance_or_names_the_script(tmp_path):
@@ -327,11 +328,17 @@ def test_the_components_file_gives_the_components_of_each_instance_or_names_the_
         descriptors.load_components(tmp_path / "missing.jsonl")
 
 
-def test_unseen_leaves_out_the_pairs_whose_component_is_in_train():
-    def pair(component_id):
-        x = features.ComponentInput(component_id, np.zeros((1, 1), np.float32), np.zeros((1, 1), np.float32),
-                                    np.zeros((2, 0), np.int64))
-        return x, np.zeros(1, np.float32)
-    train_pairs, val_pairs = [pair("a"), pair("b")], [pair("b"), pair("c"), pair("c")]
-    assert [x.id for x, _ in features.unseen(val_pairs, train_pairs)] == ["c", "c"]
-    assert [x.id for x, _ in features.unseen(val_pairs, [])] == ["b", "c", "c"]
+def test_samples_label_seen_a_val_or_test_component_that_is_in_train_and_keep_the_record_of_each_sample(monkeypatch):
+    def x(component_id):
+        return features.ComponentInput(component_id, np.zeros((1, 1), np.float32), np.zeros((1, 1), np.float32),
+                                       np.zeros((2, 0), np.int64))
+    records = [{"id": r, "family": "tree", "params": {}} for r in ("r0", "r1", "r2", "r3")]
+    components = {"r0": [("a", 2)], "r1": [("b", 2)], "r2": [("b", 2), ("c", 2)],
+                  "r3": [("c", 2), ("big", features.RWPE_MAX_TENSORS + 1)]}
+    rows = {cid: {"tw_lower": 1} for cid in ("a", "b", "c")}
+    monkeypatch.setattr(features, "split_labels", lambda recs, how, held: ["train", "train", "val", "test"])
+    samples = features.build_samples((records, components, rows, {cid: x(cid) for cid in rows}), "random", None,
+                                     ("tw_lower",))
+    assert samples.labels == ["train", "train", "seen", "val", "test"] and samples.too_large == 1
+    assert samples.indices("val") == [3] and [r["id"] for r in samples.records] == ["r0", "r1", "r2", "r2", "r3"]
+    assert samples.records[4] is records[3]                                       # c of r3: its own record, not r2's

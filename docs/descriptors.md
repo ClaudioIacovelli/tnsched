@@ -70,7 +70,7 @@ Its meta (`<name>.meta.json`) stores the table id (a hash of the rows, caps and 
 `--fast` runs only the fast ones, another table), the seed of `split` (it fixes the sources of the balls and the walk
 and the starts of the bisections), the flags of the script, the date and the library versions. `load` refuses a file
 of another table or seed: run 02 with `--fresh`. Beside it, `<name>_components.jsonl` holds one line per instance:
-its id and the id and number of tensors of each component, largest first. `features.samples` reads it and builds no
+its id and the id and number of tensors of each component, largest first. `features.build_samples` reads it and builds no
 graph.
 
 ## Known limits

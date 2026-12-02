@@ -1,5 +1,10 @@
-numpy>=2.0
-scipy>=1.13
-networkx>=3.6
-cotengra>=0.8
-pytest>=8.0
+# The versions the tests passed with (Python 3.14.3, Windows, CUDA 13.0): python -m pip install -r requirements.txt
+# For the GPU install torch from the PyTorch index first (on Windows the wheel on PyPI is CPU-only):
+#   python -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu130
+numpy==2.5.2
+scipy==1.18.1
+networkx==3.6.1
+cotengra==0.8.3
+torch==2.13.0
+torch_geometric==2.8.1
+pytest>=8.0            # the test runner: any recent version

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tnsched"
 version = "0.0.1"
-description = "A dataset of tensor networks of known structure, and the descriptors of that structure"
+description = "Tensor networks of known structure, their descriptors, and graph neural networks that learn them"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0", "scipy>=1.13", "networkx>=3.6", "cotengra>=0.8"]
@@ -14,7 +14,8 @@ license-files = ["LICENSE"]
 authors = [{ name = "Claudio Iacovelli" }]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest>=8"]
+model = ["torch>=2.13", "torch_geometric>=2.8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

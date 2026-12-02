@@ -6,6 +6,7 @@
 !/pyproject.toml
 !/requirements.txt
 !/docs/
+/docs/evaluate.md
 
 !/src/
 /src/*
@@ -16,8 +17,11 @@
 !/src/tnsched/config.py
 !/src/tnsched/descriptors.py
 !/src/tnsched/features.py
+!/src/tnsched/gnns.py
 !/src/tnsched/instances.py
+!/src/tnsched/layers.py
 !/src/tnsched/suite.py
+!/src/tnsched/train.py
 
 !/scripts/
 /scripts/*
@@ -25,6 +29,7 @@
 !/scripts/01_build_instances.py
 !/scripts/02_compute_descriptors.py
 !/scripts/03_compute_features.py
+!/scripts/05_train.py
 !/scripts/_shared.py
 
 !/tests/
@@ -33,9 +38,11 @@
 !/tests/test_benchmark.py
 !/tests/test_descriptors.py
 !/tests/test_features.py
+!/tests/test_gnns.py
 !/tests/test_instances.py
 !/tests/test_scripts.py
 !/tests/test_suite.py
+!/tests/test_train.py
 
 !/results/
 /results/*

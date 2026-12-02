@@ -46,8 +46,9 @@ def json_line(obj: Any) -> str:
     are: cotengra's labels are Unicode characters and reach U+2028 after 8,092 indices, and escaping them all would
     triple those labels. Only U+0085, U+2028 and U+2029 are escaped: str.splitlines() reads them as line breaks, so a
     reader or an editor would cut the record there. json.loads gives the same value back; a value json cannot write
-    (a Path) becomes text."""
-    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str)
+    (a numpy float32, an array) is json's TypeError. NaN and inf are json's ValueError: json would write them as NaN
+    and Infinity, which are not JSON and which other readers refuse; an undefined number is stored as None."""
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return text.replace("\u0085", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
@@ -79,11 +80,15 @@ def library_versions() -> dict[str, str]:
     return versions
 
 
-def save_meta(path: Path, **fields: Any) -> None:
-    """Write the meta file of `path`: `fields` (what the file is: an id, the script's flags as vars(args)), the
-    library versions and the date."""
+def save_meta(path: Path, flags: dict[str, Any] | None = None, **fields: Any) -> None:
+    """Write the meta file of `path`: `fields` (what the file is: an id, a seed), the script's `flags` (vars(args)),
+    the library versions and the date."""
     meta_path(path).parent.mkdir(parents=True, exist_ok=True)
-    meta = {**fields, **library_versions(), "date": datetime.date.today().isoformat()}
+    meta = dict(fields)
+    if flags is not None:
+        # argparse gives Paths, which JSON has no type for: they are stored as text
+        meta["flags"] = {key: str(value) if isinstance(value, Path) else value for key, value in flags.items()}
+    meta = {**meta, **library_versions(), "date": datetime.date.today().isoformat()}
     with open(meta_path(path), "w", encoding="utf-8") as fh:
         fh.write(json_line(meta) + "\n")
 

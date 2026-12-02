@@ -1,6 +1,6 @@
-"""config.py (a module this small is tested here), scripts/_shared.py and the scripts 00 to 03: the JSON form of every file and
-its meta, which instances file a script works on, the components left to compute, the download of the benchmark, and the
-chain 01 -> 02 -> 03. Under pytest there is no keyboard, so the questions are not asked: the flags say everything."""
+"""config.py (a module this small is tested here), scripts/_shared.py and the scripts 00 to 03 and 05: the JSON form of every file
+and its meta, which instances file a script works on, the components left to compute, the download of the benchmark, the
+chain 01 -> 02 -> 03 and one epoch of 05 on its files. Under pytest there is no keyboard, so the questions are not asked: the flags say everything."""
 import argparse
 import hashlib
 import importlib.util
@@ -63,6 +63,12 @@ def test_json_line_is_one_line_even_for_splitlines_and_json_loads_gives_the_valu
     assert len(line.splitlines()) == 1 and "\\u2028" in line and "\\u0085" in line and "\\u2029" in line
     assert "café" in line and ", " not in line and ": " not in line                           # UTF-8 as it is, compact
     assert json.loads(line) == value
+
+
+def test_json_line_refuses_nan_and_inf_which_are_not_json():
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            config.json_line({"x": bad})
 
 
 def test_write_meta_adds_the_library_versions_and_the_date_and_writes_paths_as_text(tmp_path):
@@ -249,8 +255,11 @@ def test_get_benchmark_downloads_when_it_has_no_zip(tmp_path, monkeypatch, capsy
     assert "downloading" in capsys.readouterr().out and benchmark.names(tmp_path / "dest" / "instances") == ["a"]
 
 
-@pytest.mark.parametrize("name", ["00_get_benchmark", "01_build_instances", "02_compute_descriptors", "03_compute_features"])
+@pytest.mark.parametrize("name", ["00_get_benchmark", "01_build_instances", "02_compute_descriptors", "03_compute_features",
+                                  "05_train"])
 def test_every_script_runs_as_a_program_and_says_its_usage_with_help(name, monkeypatch, capsys):
+    if name == "05_train":
+        pytest.importorskip("torch_geometric")
     monkeypatch.setattr(sys, "argv", [name, "--help"])
     with pytest.raises(SystemExit) as stop:
         runpy.run_path(str(config.ROOT_DIR / "scripts" / f"{name}.py"), run_name="__main__")
@@ -280,6 +289,21 @@ def test_the_chain_01_02_03_on_a_tiny_suite_writes_three_files_and_a_second_run_
     assert "0 components measured (2 already there)" in printed and "0 components computed (2 already there)" in printed
     run("01_build_instances", "--build", "manual", *LATTICE, "--tag", "tiny", monkeypatch=monkeypatch)
     assert "already there" in capsys.readouterr().out                                                 # the same request: the file is used
+
+
+def test_05_trains_one_epoch_on_a_tiny_suite(tmp_path, capsys, monkeypatch):
+    pytest.importorskip("torch_geometric")
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
+    run("01_build_instances", "--build", "manual", *LATTICE, "--tag", "tiny", monkeypatch=monkeypatch)
+    path = config.INSTANCES_DIR / "tiny_manual.jsonl"
+    run("02_compute_descriptors", "--suite", str(path), monkeypatch=monkeypatch)
+    run("03_compute_features", "--suite", str(path), monkeypatch=monkeypatch)
+    capsys.readouterr()
+    run("05_train", "--suite", str(path), "--epochs", "1", monkeypatch=monkeypatch)
+    printed = capsys.readouterr().out
+    run_dir = tmp_path / "results" / "runs" / "gin_size_s0"
+    assert "parameters" in printed and "epoch   1" in printed and str(run_dir) in printed
+    assert (run_dir / "best.pt").exists() and (run_dir / "config.json").exists()
 
 
 def test_02_and_03_stop_on_a_file_made_with_other_settings_and_fresh_starts_again(capsys, monkeypatch):

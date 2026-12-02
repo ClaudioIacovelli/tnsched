@@ -605,9 +605,12 @@ CITATION = re.compile(r"\[([A-Za-z]+[0-9]{2}(?:, [A-Za-z]+[0-9]{2})*)\]")       
 
 def published_files():
     """The .py and .md files .gitignore lists to publish (not the tables of results/, which the scripts write), and
-    docs/*.md: a file listed and missing fails the test."""
-    listed = re.findall(r"^!/(.+\.(?:py|md))$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M)
-    return sorted({ROOT / name for name in listed if not name.startswith("results/")} | set((ROOT / "docs").glob("*.md")))
+    docs/*.md but the pages it ignores: a file listed and missing fails the test."""
+    rules = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    listed = re.findall(r"^!/(.+\.(?:py|md))$", rules, re.M)
+    unlisted = {ROOT / name for name in re.findall(r"^/(docs/.+\.md)$", rules, re.M)}
+    return sorted({ROOT / name for name in listed if not name.startswith("results/")}
+                  | set((ROOT / "docs").glob("*.md")) - unlisted)
 
 
 def test_every_key_cited_in_the_published_files_is_in_the_readme_references_and_back():
